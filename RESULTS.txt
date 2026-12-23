@@ -1,0 +1,14 @@
+2026-12-23
+Unicorn 2.1.4 | devkitA64 GCC 15.2.0
+add32: 128 PASS
+sub32: 128 PASS
+xor32: 128 PASS
+and32: 128 PASS
+or32: 128 PASS
+mul32: 128 PASS
+read_be32: 128 PASS
+TOTAL: 896 PPC32 vs ARM64 vs reference comparisons passed
+NRO: structural validation PASS
+ELF: AArch64
+SHA256 FIFA18NX-Lab.nro: 3c1366c4edad80f6f2f56d5209b8eff295cde0663e1e30ad09b7096f874792e6
+Hardware test: pending
