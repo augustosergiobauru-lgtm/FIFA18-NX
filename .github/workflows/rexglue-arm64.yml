@@ -1,0 +1,103 @@
+name: ReXGlue native ARM64 PPC validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rexglue-arm64.yml'
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout pinned public SDK
+        uses: actions/checkout@v4
+        with:
+          repository: nx-mod/rexglue-sdk-nx
+          ref: 9fa640d1e4546a631fd8946fc92e62a3cf004b1b
+          submodules: recursive
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify native ARM64 and revision
+        run: |
+          uname -m
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = 9fa640d1e4546a631fd8946fc92e62a3cf004b1b
+      - name: Set up upstream ARM64 toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          platform: linux-arm64
+      - name: Prepare upstream PPC assembler and linker
+        shell: bash
+        run: |
+          src="$PWD/tools/binutils"
+          out="$RUNNER_TEMP/ppc-binutils"
+          root="$RUNNER_TEMP/x86-rootfs"
+          mkdir -p "$out"
+          needs_qemu=0
+          needs_rootfs=0
+          for tool in as ld nm; do
+            binary="$src/powerpc-none-elf-$tool"
+            test -x "$binary"
+            desc=$(file -Lb "$binary")
+            echo "$tool: $desc"
+            if [[ "$desc" == *x86-64* ]]; then
+              needs_qemu=1
+              if [[ "$desc" == *"dynamically linked"* ]]; then needs_rootfs=1; fi
+            fi
+          done
+          if (( needs_qemu )); then
+            sudo apt-get update
+            sudo apt-get install -y qemu-user
+          fi
+          if (( needs_rootfs )); then
+            mkdir -p "$root"
+            docker pull --platform linux/amd64 ubuntu:24.04
+            container=$(docker create --platform linux/amd64 ubuntu:24.04)
+            docker export "$container" | tar --no-same-owner -xf - -C "$root"
+            docker rm "$container"
+          fi
+          for tool in as ld nm; do
+            binary="$src/powerpc-none-elf-$tool"
+            wrapper="$out/powerpc-none-elf-$tool"
+            desc=$(file -Lb "$binary")
+            if [[ "$desc" == *x86-64* ]]; then
+              if (( needs_rootfs )); then
+                printf '#!/bin/bash\nexec qemu-x86_64 -L %q %q "$@"\n' "$root" "$binary" > "$wrapper"
+              else
+                printf '#!/bin/bash\nexec qemu-x86_64 %q "$@"\n' "$binary" > "$wrapper"
+              fi
+              chmod +x "$wrapper"
+            else
+              ln -s "$binary" "$wrapper"
+            fi
+            "$wrapper" --version
+          done
+          echo "PPC_BINUTILS=$out" >> "$GITHUB_ENV"
+      - name: Select original PPC suite only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("tests/CMakeLists.txt")
+          original = p.read_text()
+          assert "add_subdirectory(headers)" in original
+          assert "add_subdirectory(ppc)" in original
+          p.write_text('set(CMAKE_FOLDER "tests")\nadd_subdirectory(ppc)\n')
+          PY
+          git diff -- tests/CMakeLists.txt
+          echo 'Scope: PPC CPU instruction tests only. Header audit (16 unregistered x360 graphics headers), GPU and unrelated unit suites are not validated. QEMU, if needed, runs only the PPC assembler/linker/nm; the recompiler and generated test executable run natively on ARM64.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Configure native ARM64 PPC pipeline
+        run: |
+          cmake --preset linux-arm64 -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DREXGLUE_GCC_INSTALL_DIR="$REXGLUE_GCC_INSTALL_DIR" -DREXGLUE_BUILD_TESTS=ON -DREXGLUE_BUILD_PPC_TESTS=ON -DREXGLUE_ENABLE_TRACY=OFF -DREXGLUE_PPC_BINUTILS_DIR="$PPC_BINUTILS"
+      - name: Generate and compile official PPC tests
+        run: cmake --build out/build/linux-arm64 --config Release --target ppc_tests --parallel 2
+      - name: Verify test binary is ARM64
+        run: |
+          binary=$(find out/build/linux-arm64 -type f -name ppc_tests -print -quit)
+          test -n "$binary"
+          file "$binary"
+          readelf -h "$binary" | grep -E 'Machine:.*AArch64'
+      - name: Run original PPC suite on native ARM64
+        run: |
+          ctest --test-dir out/build/linux-arm64 -C Release -R '^ppc\.' --output-on-failure --no-tests=error
