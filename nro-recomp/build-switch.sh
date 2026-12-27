@@ -36,37 +36,15 @@ fi
 aarch64-none-elf-readelf -h /work/objects/probe.elf | tee "$out/ELF-header.txt"
 grep -q AArch64 "$out/ELF-header.txt"
 aarch64-none-elf-nm /work/objects/probe.elf > "$out/symbols.txt"
-grep -q ' nx_probe_82010000
+awk '$3 == "nx_probe_82010000" {found=1} END {exit !found}' "$out/symbols.txt"
+awk '$3 == "__imp__nx_probe_82010000" {found=1} END {exit !found}' "$out/symbols.txt"
 nacptool --create "ReXGlue PPC Probe" "FIFA18-NX Lab" 0.2.0 /work/objects/probe.nacp
 elf2nro /work/objects/probe.elf "$out/ReXGlueNX-PPC-Probe.nro" --nacp=/work/objects/probe.nacp
-test "$(od -An -j16 -N4 -tc "$out/ReXGlueNX-PPC-Probe.nro" | tr -d ' \n')" = NRO0
-cp /work/project/nro-recomp/nx_probe.s /work/objects/nx_codegen_abi.h "$out/"
+test "$(od -An -j16 -N4 -tx1 "$out/ReXGlueNX-PPC-Probe.nro" | tr -d '[:space:]')" = 4e524f30
+cp /work/project/nro-recomp/nx_probe.s /work/project/nro-recomp/main.cpp /work/objects/nx_codegen_abi.h "$out/"
 cp "$gen"/ppc_test_functions.cpp "$gen"/ppc_config.h "$gen"/ppc_test_decls.h "$out/"
 cp "$sdk/LICENSE" "$out/LICENSE-ReXGlue.txt"
 cp "$sdk/thirdparty/simde/COPYING" "$out/LICENSE-SIMDe.txt"
 cp /work/LICENSE-libnx.txt "$out/"
 cp /work/project/nro-recomp/README.md "$out/"
-(cd "$out" && sha256sum ./*.nro ./*.s ./*.cpp > SHA256SUMS.txt)
- "$out/symbols.txt"
-grep -q ' __imp__nx_probe_82010000
-nacptool --create "ReXGlue PPC Probe" "FIFA18-NX Lab" 0.2.0 /work/objects/probe.nacp
-elf2nro /work/objects/probe.elf "$out/ReXGlueNX-PPC-Probe.nro" --nacp=/work/objects/probe.nacp
-test "$(od -An -j16 -N4 -tc "$out/ReXGlueNX-PPC-Probe.nro" | tr -d ' \n')" = NRO0
-cp /work/project/nro-recomp/nx_probe.s "$out/"
-cp "$gen"/ppc_test_functions.cpp "$gen"/ppc_config.h "$gen"/ppc_test_decls.h "$out/"
-cp "$sdk/LICENSE" "$out/LICENSE-ReXGlue.txt"
-cp "$sdk/thirdparty/simde/COPYING" "$out/LICENSE-SIMDe.txt"
-cp /work/LICENSE-libnx.txt "$out/"
-cp /work/project/nro-recomp/README.md "$out/"
-(cd "$out" && sha256sum ./*.nro ./*.s ./*.cpp > SHA256SUMS.txt)
- "$out/symbols.txt"
-nacptool --create "ReXGlue PPC Probe" "FIFA18-NX Lab" 0.2.0 /work/objects/probe.nacp
-elf2nro /work/objects/probe.elf "$out/ReXGlueNX-PPC-Probe.nro" --nacp=/work/objects/probe.nacp
-test "$(od -An -j16 -N4 -tc "$out/ReXGlueNX-PPC-Probe.nro" | tr -d ' \n')" = NRO0
-cp /work/project/nro-recomp/nx_probe.s "$out/"
-cp "$gen"/ppc_test_functions.cpp "$gen"/ppc_config.h "$gen"/ppc_test_decls.h "$out/"
-cp "$sdk/LICENSE" "$out/LICENSE-ReXGlue.txt"
-cp "$sdk/thirdparty/simde/COPYING" "$out/LICENSE-SIMDe.txt"
-cp /work/LICENSE-libnx.txt "$out/"
-cp /work/project/nro-recomp/README.md "$out/"
-(cd "$out" && sha256sum ./*.nro ./*.s ./*.cpp > SHA256SUMS.txt)
+(cd "$out" && sha256sum ./*.nro ./*.s ./*.cpp ./*.h > SHA256SUMS.txt)
