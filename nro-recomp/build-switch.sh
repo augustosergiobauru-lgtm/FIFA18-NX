@@ -24,7 +24,15 @@ for cpp in "$gen"/ppc_test_functions.cpp /work/project/nro-recomp/main.cpp; do
   aarch64-none-elf-g++ "${flags[@]}" -include /work/objects/nx_codegen_abi.h -c "$cpp" -o "$obj"
   objs+=("$obj")
 done
-aarch64-none-elf-g++ -specs="$DEVKITPRO/libnx/switch.specs" "${arch[@]}" -Wl,--gc-sections "${objs[@]}" -L"$DEVKITPRO/libnx/lib" -lnx -lm -o /work/objects/probe.elf
+# The libnx switch_rules use -fPIE for BOTH compilation and linkage.
+# No C++ standard-library runtime should be necessary for this arithmetic probe.
+# Prefer the C driver to avoid importing unnecessary libstdc++ objects.
+link=(-specs="$DEVKITPRO/libnx/switch.specs" "${arch[@]}" -fPIE -Wl,--gc-sections,-Map,/work/objects/probe.map "${objs[@]}" -L"$DEVKITPRO/libnx/lib" -lnx -lm -o /work/objects/probe.elf)
+if ! aarch64-none-elf-gcc "${link[@]}"; then
+  # If the host C++ compiler emits runtime references, retry with the C++ driver.
+  aarch64-none-elf-readelf -Wr "${objs[@]}"
+  aarch64-none-elf-g++ "${link[@]}" || { tail -150 /work/objects/probe.map; exit 1; }
+fi
 aarch64-none-elf-readelf -h /work/objects/probe.elf | tee "$out/ELF-header.txt"
 grep -q AArch64 "$out/ELF-header.txt"
 aarch64-none-elf-nm /work/objects/probe.elf > "$out/symbols.txt"
