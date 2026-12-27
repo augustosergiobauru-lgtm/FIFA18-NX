@@ -1,0 +1,60 @@
+name: ReXGlue auto-recompiled Switch NRO
+on:
+  push:
+    paths:
+      - 'nro-recomp/**'
+      - '.github/workflows/rexglue-switch-nro.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rexglue-switch-nro
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nx-mod/rexglue-sdk-nx
+          ref: 9fa640d1e4546a631fd8946fc92e62a3cf004b1b
+          path: sdk
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./sdk/.github/actions/setup-toolchain
+        with:
+          platform: linux-amd64
+      - name: Build original ReXGlue CLI
+        working-directory: sdk
+        run: |
+          cmake --preset linux-amd64 -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DREXGLUE_GCC_INSTALL_DIR="$REXGLUE_GCC_INSTALL_DIR" -DREXGLUE_BUILD_TESTS=OFF -DREXGLUE_ENABLE_TRACY=OFF
+          cmake --build out/build/linux-amd64 --config Release --target rexglue --parallel 2
+      - name: Assemble original PPC and invoke real recompiler
+        run: |
+          sudo apt-get install -y binutils-powerpc-linux-gnu
+          mkdir -p ppc generated
+          powerpc-linux-gnu-as -a32 -be -mregnames -mpower7 -maltivec -R project/nro-recomp/nx_probe.s -o ppc/nx_probe.o
+          powerpc-linux-gnu-ld -A powerpc:common32 -melf32ppc -EB -nostdlib --oformat=binary -Ttext=0x82010000 -e 0x82010000 ppc/nx_probe.o -o ppc/nx_probe.bin
+          powerpc-linux-gnu-nm --numeric-sort ppc/nx_probe.o > ppc/nx_probe.map
+          sdk/out/linux-amd64/Release/rexglue recompile-tests --bin-dir="$PWD/ppc" --asm-dir="$PWD/project/nro-recomp" --output="$PWD/generated" --case-files=1
+          test -s generated/ppc_test_functions.cpp
+          grep -q 'nx_probe_82010000' generated/ppc_test_functions.cpp
+          cat generated/ppc_test_functions.cpp
+      - name: Cross compile generated C++ and package NRO
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/switchbrew/libnx/master/LICENSE.md -o LICENSE-libnx.txt
+          docker pull devkitpro/devkita64:latest
+          docker inspect --format '{{index .RepoDigests 0}}' devkitpro/devkita64:latest
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work devkitpro/devkita64:latest bash /work/project/nro-recomp/build-switch.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReXGlueNX-PPC-Probe
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
