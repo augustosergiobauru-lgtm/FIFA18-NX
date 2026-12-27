@@ -94,8 +94,9 @@ jobs:
         run: cmake --build out/build/linux-arm64 --config Release --target ppc_tests --parallel 2
       - name: Verify test binary is ARM64
         run: |
-          binary=$(find out/build/linux-arm64 -type f -name ppc_tests -print -quit)
-          test -n "$binary"
+          # SDK sets RUNTIME_OUTPUT_DIRECTORY outside the CMake build tree.
+          binary="out/linux-arm64/Release/ppc_tests"
+          test -f "$binary" && test -x "$binary"
           file "$binary"
           readelf -h "$binary" | grep -E 'Machine:.*AArch64'
       - name: Run original PPC suite on native ARM64
